@@ -1,3 +1,4 @@
+import { withAuth } from "@/lib/api-auth";
 import QRCode from "qrcode";
 import { mkdir, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
@@ -6,7 +7,7 @@ import { normalizeQrLink } from "@/lib/qr-code";
 
 export const runtime = "nodejs";
 
-export async function POST(request: Request) {
+export const POST = withAuth(async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const link = normalizeQrLink(body?.url);
   if (!link) return Response.json({ error: "invalid_link" }, { status: 400 });
@@ -20,4 +21,4 @@ export async function POST(request: Request) {
   } catch {
     return Response.json({ error: "qr_failed" }, { status: 500 });
   }
-}
+});

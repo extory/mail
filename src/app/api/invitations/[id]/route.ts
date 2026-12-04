@@ -1,7 +1,8 @@
+import { withAuth } from "@/lib/api-auth";
 import { getSession } from "@/lib/auth";
 import { deleteInvitation } from "@/lib/db";
 
-export async function DELETE(
+export const DELETE = withAuth(async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -12,4 +13,4 @@ export async function DELETE(
   const { id } = await params;
   deleteInvitation(Number(id));
   return Response.json({ success: true });
-}
+});

@@ -14,6 +14,7 @@ let configured = { openai:true, gemini:true };
 require.extensions['.ts'] = (module, filename) => {
   const original = module.require.bind(module);
   module.require = id => {
+    if(id === '@/lib/api-auth') return {withAuth:fn=>fn};
     if(id === '@/lib/auth') return {getSession:async()=>session};
     if(id === '@/lib/ai-models') return {
       providerKey: provider => configured[provider] ? 'test-key' : undefined,

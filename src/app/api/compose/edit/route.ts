@@ -1,9 +1,10 @@
+import { withAuth } from "@/lib/api-auth";
 import { NextRequest } from "next/server";
 import { editSelection } from "@/lib/ai";
 
 import { AISelectionError, parseAISelection } from "@/lib/ai-models";
 
-export async function POST(request: NextRequest) {
+export const POST = withAuth(async function POST(request: NextRequest) {
   const { selection, instruction, provider, model } = await request.json();
 
   if (!selection || !instruction) {
@@ -26,4 +27,4 @@ export async function POST(request: NextRequest) {
     const msg = err instanceof AISelectionError ? err.message : "AI edit failed. Check model access and quota, or select another model.";
     return Response.json({ error: msg }, { status: err instanceof AISelectionError ? 400 : 502 });
   }
-}
+});

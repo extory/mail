@@ -1,9 +1,10 @@
+import { withAuth } from "@/lib/api-auth";
 import { NextRequest } from "next/server";
 import { getSubscribers, addSendLog, createScheduledSend } from "@/lib/db";
 import { sendBulkEmails } from "@/lib/resend";
 import { getSession } from "@/lib/auth";
 
-export async function POST(request: NextRequest) {
+export const POST = withAuth(async function POST(request: NextRequest) {
   const { subject, htmlContent, prompt, groupId, embedImages, scheduledAt } = await request.json();
 
   if (!subject || !htmlContent) {
@@ -67,4 +68,4 @@ export async function POST(request: NextRequest) {
   console.log(`[send] sendLog=${sendLog.id} success=${result.success} failed=${result.failed} error=${result.error ?? "none"}`);
 
   return Response.json(result);
-}
+});

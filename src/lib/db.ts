@@ -1,4 +1,5 @@
 import { pageInfo, type PageRequest } from "./server-pagination";
+import { chmodSync, existsSync } from "node:fs";
 import Database from "better-sqlite3";
 import path from "path";
 import type { Subscriber, SendLog, Group, Draft, SavedImage } from "./types";
@@ -9,8 +10,11 @@ let db: Database.Database | null = null;
 
 export function getDb(): Database.Database {
   if (!db) {
+    chmodSync(path.dirname(DB_PATH), 0o700);
     db = new Database(DB_PATH);
+    chmodSync(DB_PATH, 0o600);
     db.pragma("journal_mode = WAL");
+    for (const file of [DB_PATH + "-wal", DB_PATH + "-shm"]) if (existsSync(file)) chmodSync(file, 0o600);
     db.exec(`
       CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -133,6 +137,9 @@ export function getDb(): Database.Database {
       CREATE INDEX IF NOT EXISTS idx_scheduled_sends_pending ON scheduled_sends(status, scheduled_at);
     `);
 
+    const userColumns = db.prepare("PRAGMA table_info(users)").all() as {name:string}[];
+    if (!userColumns.some(c => c.name === "session_version")) db.exec("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0");
+    db.exec("CREATE TABLE IF NOT EXISTS auth_attempts (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
     // One-time migration: move legacy single group_id into join table
     const migrated = db.prepare("SELECT COUNT(*) as c FROM subscriber_groups").get() as { c: number };
     if (migrated.c === 0) {
@@ -648,6 +655,7 @@ export function deleteDraftRevision(id: number): void {
 // --- Users ---
 
 export interface DbUser {
+  session_version: number;
   id: number;
   email: string;
   password_hash: string;
@@ -674,7 +682,11 @@ export function createUser(email: string, passwordHash: string, role: string = "
 
 export function updateUserPassword(id: number, passwordHash: string): void {
   const db = getDb();
-  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(passwordHash, id);
+  db.prepare("UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?").run(passwordHash, id);
+}
+
+export function revokeUserSessions(id: number): void {
+  getDb().prepare("UPDATE users SET session_version = session_version + 1 WHERE id = ?").run(id);
 }
 
 export function getUserById(id: number): DbUser | undefined {

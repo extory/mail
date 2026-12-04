@@ -1,8 +1,9 @@
+import { withAuth } from "@/lib/api-auth";
 import { deleteSuppressedSubscribers } from "@/lib/db";
 import { isValidEmail } from "@/lib/validation";
 
 // Authentication and CSRF checks apply through the subscriber API middleware.
-export async function DELETE(request: Request) {
+export const DELETE = withAuth(async function DELETE(request: Request) {
   const body = await request.json().catch(() => null);
   if (!Array.isArray(body?.emails) || body.emails.length === 0 || body.emails.length > 1000 ||
       body.emails.some((email: unknown) => typeof email !== "string" || !isValidEmail(email.trim()))) {
@@ -18,4 +19,4 @@ export async function DELETE(request: Request) {
     }
     return Response.json({ error: "delete_failed" }, { status: 500 });
   }
-}
+});

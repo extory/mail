@@ -1,17 +1,18 @@
+import { withAuth } from "@/lib/api-auth";
 import { NextRequest } from "next/server";
 import { getSession } from "@/lib/auth";
 import { createInvitation, getInvitations } from "@/lib/db";
 import { randomBytes } from "crypto";
 
-export async function GET() {
+export const GET = withAuth(async function GET() {
   const session = await getSession();
   if (!session || session.role !== "admin") {
     return Response.json({ error: "Admin only" }, { status: 403 });
   }
   return Response.json(getInvitations());
-}
+});
 
-export async function POST(request: NextRequest) {
+export const POST = withAuth(async function POST(request: NextRequest) {
   const session = await getSession();
   if (!session || session.role !== "admin") {
     return Response.json({ error: "Admin only" }, { status: 403 });
@@ -27,4 +28,4 @@ export async function POST(request: NextRequest) {
   } catch {
     return Response.json({ error: "Invitation already exists for this email" }, { status: 409 });
   }
-}
+});

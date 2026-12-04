@@ -1,15 +1,16 @@
+import { withAuth } from "@/lib/api-auth";
 import { deleteGroup, renameGroup } from "@/lib/db";
 
-export async function DELETE(
+export const DELETE = withAuth(async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
   deleteGroup(Number(id));
   return Response.json({ success: true });
-}
+});
 
-export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+export const PATCH = withAuth(async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await request.json().catch(() => null);
   if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)) ||
@@ -24,4 +25,4 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   } catch {
     return Response.json({ error: "rename_failed" }, { status: 500 });
   }
-}
+});

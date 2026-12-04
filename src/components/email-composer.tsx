@@ -805,6 +805,7 @@ export function EmailComposer() {
   // Listen for messages from the iframe (selection + inline edits)
   useEffect(() => {
     const handler = (e: MessageEvent) => {
+      if (e.source !== previewIframeRef.current?.contentWindow) return;
       const data = e.data as
         | {
             type?: string;
@@ -866,9 +867,9 @@ export function EmailComposer() {
 
     // The block below runs inside the iframe — defined here as a function
     // so its source text can be stringified and re-injected on every load.
-    const iframeScript = function () {
-      const d: Document = document;
-      const w: Window = window;
+    // Install editor handlers from the trusted parent; the frame itself cannot run scripts.
+    const iframeScript = function (d: Document, w: Window) {
+      const notifyParent = (data: unknown) => window.dispatchEvent(new MessageEvent("message", {data,source:w}));
       if (d.body.getAttribute("data-mail-svc-injected") === "1") return;
       d.body.setAttribute("data-mail-svc-injected", "1");
 
@@ -974,9 +975,8 @@ export function EmailComposer() {
         const outer = (block as HTMLElement).outerHTML;
         if (outer && outer.length < 4000) blockHtml = outer;
 
-        w.parent.postMessage(
-          { type: "preview-selection", text: pendingText, before, after, blockHtml },
-          "*"
+        notifyParent(
+          { type: "preview-selection", text: pendingText, before, after, blockHtml }
         );
       };
 
@@ -1132,18 +1132,18 @@ export function EmailComposer() {
         // stores is clean of our editor chrome.
         clearHighlight();
         const html = d.body.innerHTML;
-        w.parent.postMessage({ type: "preview-edited", html }, "*");
+        notifyParent({ type: "preview-edited", html });
       };
       d.addEventListener("input", () => {
         if (!d.body.isContentEditable) return;
-        if (inputTimer !== null) w.clearTimeout(inputTimer);
-        inputTimer = w.setTimeout(reportEdit, 300);
+        if (inputTimer !== null) window.clearTimeout(inputTimer);
+        inputTimer = window.setTimeout(reportEdit, 300);
       });
       // Also flush on blur so the last keystroke isn't lost
       d.addEventListener("blur", () => {
         if (!d.body.isContentEditable) return;
         if (inputTimer !== null) {
-          w.clearTimeout(inputTimer);
+          window.clearTimeout(inputTimer);
           inputTimer = null;
         }
         reportEdit();
@@ -1162,6 +1162,7 @@ export function EmailComposer() {
       };
 
       w.addEventListener("message", (ev: MessageEvent) => {
+        if (ev.source !== w.parent) return;
         const data = ev.data as { type?: string; value?: boolean; label?: string } | null;
         if (!data?.type) return;
         if (data.type === "preview-clear-highlight") {
@@ -1192,9 +1193,7 @@ export function EmailComposer() {
         const doc = iframe.contentDocument;
         if (!doc?.body) return;
         if (doc.body.getAttribute(INJECTED_MARK) !== "1") {
-          const script = doc.createElement("script");
-          script.textContent = "(" + iframeScript.toString() + ")();";
-          doc.body.appendChild(script);
+          if (iframe.contentWindow) iframeScript(doc, iframe.contentWindow);
         }
         // Send the localized pill label so newly-mounted iframes show
         // the correct text the first time the user drags.
@@ -1684,7 +1683,7 @@ export function EmailComposer() {
             <iframe
               ref={previewIframeRef}
               srcDoc={iframeSrcDoc}
-              sandbox="allow-same-origin allow-scripts"
+              sandbox="allow-same-origin"
               className="w-full min-h-[500px] border-0 bg-white"
               title="Email Preview"
             />

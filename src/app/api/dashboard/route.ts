@@ -1,5 +1,6 @@
+import { withAuth } from "@/lib/api-auth";
 import { getDashboardData } from "@/lib/db";
 
-export async function GET() {
+export const GET = withAuth(async function GET() {
   return Response.json(getDashboardData());
-}
+});

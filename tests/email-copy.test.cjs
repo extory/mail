@@ -12,7 +12,7 @@ fs.mkdirSync(path.join(fixture, 'data'));
 process.chdir(fixture);
 require.extensions['.ts'] = (module, filename) => {
   const originalRequire = module.require.bind(module);
-  module.require = id => originalRequire(id.startsWith('@/') ? path.join(root, 'src', id.slice(2)) : id);
+  module.require = id => id === '@/lib/api-auth' ? {withAuth:fn=>fn} : originalRequire(id.startsWith('@/') ? path.join(root, 'src', id.slice(2)) : id);
   module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: {module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true} }).outputText, filename);
 };
 const db = require('../src/lib/db.ts');
@@ -48,7 +48,7 @@ const originalLoader=require.extensions['.ts'];
 require.extensions['.ts']=(module,filename)=>{
   if(!filename.endsWith('/api/compose/route.ts')) return originalLoader(module,filename);
   const originalRequire=module.require.bind(module);
-  module.require=id=>id==='@/lib/ai' ? {generateEmailStream:async(prompt,options)=>{
+  module.require=id=>id==='@/lib/api-auth' ? {withAuth:fn=>fn} : id==='@/lib/ai' ? {generateEmailStream:async(prompt,options)=>{
     captured={prompt,options};return new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode('Subject: New\n\n<p>New</p>'));controller.close();}});
   }} : originalRequire(id.startsWith('@/')?path.join(root,'src',id.slice(2)):id);
   module._compile(ts.transpileModule(fs.readFileSync(filename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,filename);

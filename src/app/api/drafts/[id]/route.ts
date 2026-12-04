@@ -1,6 +1,7 @@
+import { withAuth } from "@/lib/api-auth";
 import { getDraft, deleteDraft } from "@/lib/db";
 
-export async function GET(
+export const GET = withAuth(async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -8,13 +9,13 @@ export async function GET(
   const draft = getDraft(Number(id));
   if (!draft) return Response.json({ error: "Not found" }, { status: 404 });
   return Response.json(draft);
-}
+});
 
-export async function DELETE(
+export const DELETE = withAuth(async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
   deleteDraft(Number(id));
   return Response.json({ success: true });
-}
+});

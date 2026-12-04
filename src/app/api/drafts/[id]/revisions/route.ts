@@ -1,7 +1,8 @@
+import { withAuth } from "@/lib/api-auth";
 import { NextRequest } from "next/server";
 import { addDraftRevision, getDraftRevisions, getDraft } from "@/lib/db";
 
-export async function GET(
+export const GET = withAuth(async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -15,9 +16,9 @@ export async function GET(
     return Response.json({ error: "Draft not found" }, { status: 404 });
   }
   return Response.json(getDraftRevisions(draftId));
-}
+});
 
-export async function POST(
+export const POST = withAuth(async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -40,4 +41,4 @@ export async function POST(
     typeof body.note === "string" ? body.note : undefined
   );
   return Response.json(revision);
-}
+});

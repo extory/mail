@@ -6,7 +6,7 @@ module.exports = {
     {
       name: "mail",
       script: "node_modules/.bin/next",
-      args: "start -p 3100",
+      args: "start -H 127.0.0.1 -p 3100",
       cwd: appDir,
       env: {
         NODE_ENV: "production",

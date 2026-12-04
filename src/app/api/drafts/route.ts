@@ -1,17 +1,18 @@
+import { withAuth } from "@/lib/api-auth";
 import { NextRequest } from "next/server";
 import { getDrafts, saveDraft, deleteDrafts } from "@/lib/db";
 
-export async function GET() {
+export const GET = withAuth(async function GET() {
   return Response.json(getDrafts());
-}
+});
 
-export async function POST(request: NextRequest) {
+export const POST = withAuth(async function POST(request: NextRequest) {
   const { subject, htmlContent, prompt, id } = await request.json();
   const draft = saveDraft(subject || "", htmlContent || "", prompt || "", id || undefined);
   return Response.json(draft);
-}
+});
 
-export async function DELETE(request: Request) {
+export const DELETE = withAuth(async function DELETE(request: Request) {
   const body = await request.json().catch(() => null);
   const ids = body?.ids;
   if (!Array.isArray(ids) || ids.length === 0 ||
@@ -19,4 +20,4 @@ export async function DELETE(request: Request) {
     return Response.json({ error: "Select valid draft IDs to delete." }, { status: 400 });
   }
   return Response.json({ deleted: deleteDrafts(ids) });
-}
+});

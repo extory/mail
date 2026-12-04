@@ -1,9 +1,10 @@
+import { signingSecret } from "./security-secret";
 import { createHmac, timingSafeEqual } from "crypto";
 
-const SECRET = process.env.JWT_SECRET || "dev-only-insecure-jwt-secret";
+// Keep the existing production key so previously sent unsubscribe links remain valid.
 
 export function generateUnsubscribeToken(email: string): string {
-  const hmac = createHmac("sha256", SECRET).update(email).digest("hex");
+  const hmac = createHmac("sha256", signingSecret()).update(email).digest("hex");
   const payload = Buffer.from(JSON.stringify({ email, sig: hmac })).toString("base64url");
   return payload;
 }
@@ -14,7 +15,7 @@ export function verifyUnsubscribeToken(token: string): string | null {
     const decoded = JSON.parse(Buffer.from(token, "base64url").toString());
     const { email, sig } = decoded;
     if (typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof sig !== "string" || !/^[a-f0-9]{64}$/.test(sig)) return null;
-    const expected = createHmac("sha256", SECRET).update(email).digest("hex");
+    const expected = createHmac("sha256", signingSecret()).update(email).digest("hex");
     if (timingSafeEqual(Buffer.from(sig, "hex"), Buffer.from(expected, "hex"))) return email;
     return null;
   } catch {

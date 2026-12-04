@@ -13,7 +13,7 @@ const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'mail-qr-'));
 process.chdir(fixture);
 require.extensions['.ts'] = (module, filename) => {
   const original = module.require.bind(module);
-  module.require = id => original(id.startsWith('@/') ? path.join(root, 'src', id.slice(2)) : id);
+  module.require = id => id === '@/lib/api-auth' ? {withAuth:fn=>fn} : original(id.startsWith('@/') ? path.join(root, 'src', id.slice(2)) : id);
   module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText, filename);
 };
 const qr = require('../src/lib/qr-code.ts');

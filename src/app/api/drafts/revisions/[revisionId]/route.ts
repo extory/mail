@@ -1,7 +1,8 @@
+import { withAuth } from "@/lib/api-auth";
 import { NextRequest } from "next/server";
 import { getDraftRevision, deleteDraftRevision } from "@/lib/db";
 
-export async function GET(
+export const GET = withAuth(async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ revisionId: string }> }
 ) {
@@ -15,9 +16,9 @@ export async function GET(
     return Response.json({ error: "Revision not found" }, { status: 404 });
   }
   return Response.json(revision);
-}
+});
 
-export async function DELETE(
+export const DELETE = withAuth(async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ revisionId: string }> }
 ) {
@@ -28,4 +29,4 @@ export async function DELETE(
   }
   deleteDraftRevision(id);
   return Response.json({ ok: true });
-}
+});

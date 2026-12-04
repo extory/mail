@@ -3,7 +3,8 @@ import { Resend, type CreateEmailOptions } from "resend";
 import { buildUnsubscribeUrl, buildOneClickUnsubscribeUrl, wrapHtmlWithUnsubscribeFooter } from "./unsubscribe";
 import { getSubscribers, isEmailSuppressed } from "./db";
 import { initializeSend, getSendReport, claimSend, heartbeatSend, finishSend, setRecipientResult, recipientProblem, type TrackedRecipient } from "./send-tracking";
-import { readFile } from "fs/promises";
+import { open } from "fs/promises";
+import { constants } from "node:fs";
 import path from "path";
 
 const client = () => new Resend(process.env.RESEND_API_KEY);
@@ -65,10 +66,16 @@ async function embedImagesAsCid(html: string): Promise<{ html: string; attachmen
 
   for (const match of matches) {
     const filename = match[1];
-    if (seen.has(filename)) continue;
+    if (!/^[a-zA-Z0-9_-]+\.(?:png|jpe?g|gif|webp)$/i.test(filename) || seen.has(filename)) continue;
 
     try {
-      const buffer = await readFile(path.join(uploadsDir, filename));
+      const file = await open(path.join(uploadsDir, filename), constants.O_RDONLY | constants.O_NOFOLLOW);
+      let buffer: Buffer;
+      try {
+        const info = await file.stat();
+        if (!info.isFile() || info.size > 5 * 1024 * 1024) continue;
+        buffer = await file.readFile();
+      } finally { await file.close(); }
       const contentId = `img${attachments.length + 1}`;
       attachments.push({
         filename,

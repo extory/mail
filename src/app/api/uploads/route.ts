@@ -1,3 +1,4 @@
+import { withAuth } from "@/lib/api-auth";
 import { NextRequest } from "next/server";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
@@ -7,7 +8,7 @@ const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads");
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 const MAX_SIZE = 5 * 1024 * 1024; // 5MB
 
-export async function POST(request: NextRequest) {
+export const POST = withAuth(async function POST(request: NextRequest) {
   const formData = await request.formData();
   const file = formData.get("file") as File | null;
 
@@ -30,4 +31,4 @@ export async function POST(request: NextRequest) {
 
   const url = `/uploads/${filename}`;
   return Response.json({ url, filename });
-}
+});

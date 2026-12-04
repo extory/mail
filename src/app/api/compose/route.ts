@@ -1,3 +1,4 @@
+import { withAuth } from "@/lib/api-auth";
 import { getSendLog } from "@/lib/db";
 import { EMAIL_LANGUAGES, type EmailLanguage, type ReuseMode } from "@/lib/email-reuse";
 import { NextRequest } from "next/server";
@@ -12,7 +13,7 @@ interface ImagePayload {
   description?: string;
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withAuth(async function POST(request: NextRequest) {
   const { prompt, useName, images, provider, model, sourceSendLogId, reuseMode, targetLanguage } = await request.json();
   let effectivePrompt = prompt;
   let reuse: { mode: ReuseMode; language: EmailLanguage } | undefined;
@@ -57,4 +58,4 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: error instanceof AISelectionError ? error.message : "AI generation failed. Check model access and quota, or select another model." },
       { status: error instanceof AISelectionError ? 400 : 502 });
   }
-}
+});

@@ -1,7 +1,8 @@
+import { withAuth } from "@/lib/api-auth";
 import { deleteHardBouncedSubscribers } from "@/lib/send-tracking";
 import { isValidEmail } from "@/lib/validation";
 
-export async function DELETE(request: Request, { params }: {params: Promise<{id: string}>}) {
+export const DELETE = withAuth(async function DELETE(request: Request, { params }: {params: Promise<{id: string}>}) {
   const { id } = await params;
   if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) return Response.json({error: "Invalid ID"}, {status: 400});
   const body = await request.json().catch(() => null);
@@ -16,4 +17,4 @@ export async function DELETE(request: Request, { params }: {params: Promise<{id:
     if (error instanceof Error && error.message === "not_hard_bounced") return Response.json({error: "Only bounced or suppressed recipients can be deleted"}, {status: 400});
     return Response.json({error: "Could not delete subscribers"}, {status: 500});
   }
-}
+});

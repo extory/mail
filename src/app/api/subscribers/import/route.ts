@@ -1,3 +1,4 @@
+import { withAuth } from "@/lib/api-auth";
 import { NextRequest } from "next/server";
 import { importSubscribers } from "@/lib/db";
 import iconv from "iconv-lite";
@@ -62,7 +63,7 @@ function isLikelyValidUtf8(buf: Buffer): boolean {
   return true;
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withAuth(async function POST(request: NextRequest) {
   const formData = await request.formData().catch(() => null);
   if (!formData) return Response.json({ error: "invalid_file" }, { status: 400 });
   const file = formData.get("file");
@@ -134,4 +135,4 @@ export async function POST(request: NextRequest) {
   if (rows.length === 0) return Response.json({ error: "empty_file" }, { status: 400 });
   const result = importSubscribers(rows, defaultGroupIds);
   return Response.json(result);
-}
+});

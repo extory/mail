@@ -1,7 +1,10 @@
+import { getSession } from "@/lib/auth";
+import { withAuth } from "@/lib/api-auth";
 import Database from "better-sqlite3";
 import path from "path";
 
-export async function GET() {
+export const GET = withAuth(async function GET() {
+  if ((await getSession())?.role !== "admin") return Response.json({error:"Admin only"},{status:403});
   const db = new Database(path.join(process.cwd(), "data", "mail.db"));
   try {
     const sendLogCount = (db.prepare("SELECT COUNT(*) as c FROM send_log").get() as { c: number }).c;
@@ -41,4 +44,4 @@ export async function GET() {
   } finally {
     db.close();
   }
-}
+});

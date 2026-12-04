@@ -1,6 +1,7 @@
+import { withAuth } from "@/lib/api-auth";
 import { removeGroupMembers } from "@/lib/db";
 
-export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+export const DELETE = withAuth(async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await request.json().catch(() => null);
   const ids = body?.ids;
@@ -13,4 +14,4 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   return removed === null
     ? Response.json({ error: "Group not found." }, { status: 404 })
     : Response.json({ removed });
-}
+});

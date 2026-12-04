@@ -1,7 +1,8 @@
+import { withAuth } from "@/lib/api-auth";
 import { NextRequest } from "next/server";
 import { deleteSubscribers } from "@/lib/db";
 
-export async function POST(request: NextRequest) {
+export const POST = withAuth(async function POST(request: NextRequest) {
   const { ids } = await request.json();
   if (!Array.isArray(ids) || ids.length === 0) {
     return Response.json({ error: "ids must be a non-empty array" }, { status: 400 });
@@ -14,4 +15,4 @@ export async function POST(request: NextRequest) {
   }
   const deleted = deleteSubscribers(cleanIds);
   return Response.json({ deleted });
-}
+});

@@ -1,16 +1,17 @@
+import { withAuth } from "@/lib/api-auth";
 import { isValidEmail } from "@/lib/validation";
 import { removeSubscriber, updateSubscriberDetails } from "@/lib/db";
 
-export async function DELETE(
+export const DELETE = withAuth(async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
   removeSubscriber(Number(id));
   return Response.json({ success: true });
-}
+});
 
-export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+export const PATCH = withAuth(async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await request.json().catch(() => null);
   if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)) ||
@@ -23,4 +24,4 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (subscriber === "unsubscribed") return Response.json({ error: "email_unsubscribed" }, { status: 409 });
   if (subscriber === "duplicate") return Response.json({ error: "Email already registered." }, { status: 409 });
   return Response.json(subscriber);
-}
+});

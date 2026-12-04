@@ -1,3 +1,4 @@
+process.env.JWT_SECRET = 'test-only-secret-32-characters-long';
 /* eslint-disable @typescript-eslint/no-require-imports -- Isolated Node test harness for TypeScript routes. */
 const {test, after} = require('node:test');
 const assert = require('node:assert/strict');
@@ -12,7 +13,7 @@ fs.mkdirSync(path.join(fixture, 'data'));
 process.chdir(fixture);
 require.extensions['.ts'] = (module, filename) => {
   const originalRequire = module.require.bind(module);
-  module.require = id => originalRequire(id.startsWith('@/') ? path.join(root, 'src', id.slice(2)) : id);
+  module.require = id => id === '@/lib/api-auth' ? {withAuth:fn=>fn} : originalRequire(id.startsWith('@/') ? path.join(root, 'src', id.slice(2)) : id);
   module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: {module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true} }).outputText, filename);
 };
 const db = require('../src/lib/db.ts');
@@ -368,4 +369,20 @@ test('server list pagination bounds sizes, filters before paging, and keeps over
   assert.equal(stats.total,h.total);
   assert.deepEqual(stats.overall, db.getOverallStats());
   assert.deepEqual(stats.campaigns.map(r=>r.send_log_id),h.items.map(r=>r.id));
+});
+
+test('CID attachment cannot read parent files, symlinks, non-images or oversized files', async () => {
+  const uploads=path.join(fixture,'public','uploads'); fs.mkdirSync(uploads,{recursive:true});
+  const marker='SYNTHETIC-PRIVATE-MARKER'; fs.writeFileSync(path.join(fixture,'private-marker.txt'),marker);
+  fs.symlinkSync(path.join(fixture,'private-marker.txt'),path.join(uploads,'symlink.png'));
+  fs.writeFileSync(path.join(uploads,'oversized.png'),Buffer.alloc(5*1024*1024+1));
+  fs.writeFileSync(path.join(uploads,'valid-image.png'),Buffer.from('valid-image-fixture'));
+  const r=seed(1,'attachment-security')[0];
+  const html=['../../private-marker.txt','%2e%2e/private-marker.txt','symlink.png','oversized.png','valid-image.png'].map(f=>`<img src="/uploads/${f}">`).join('');
+  const log=db.addSendLog('Security fixture',html,1,'sending');requests=[];reply=ok;
+  await mail.sendBulkEmails(log.subject,html,[r],log.id,{embedImages:true});
+  const attachments=requests[0].payload.attachments;
+  assert.equal(attachments.length,1);
+  assert.equal(attachments[0].filename,'valid-image.png');
+  assert.equal(Buffer.from(attachments[0].content,'base64').toString(),'valid-image-fixture');
 });

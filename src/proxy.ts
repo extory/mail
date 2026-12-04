@@ -1,9 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { jwtVerify } from "jose";
-
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET || "dev-only-insecure-jwt-secret"
-);
+import { verifySessionToken } from "./lib/session";
+import { validRequestOrigin } from "./lib/request-security";
 
 const protectedPaths = [
   "/dashboard",
@@ -18,7 +15,7 @@ const protectedPaths = [
   "/settings",
 ];
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Older emails pointed one-click POSTs at the confirmation page.
@@ -28,13 +25,8 @@ export async function middleware(request: NextRequest) {
     return NextResponse.rewrite(target);
   }
 
-  // CSRF: Block cross-origin state-changing requests to API
-  if (pathname.startsWith("/api/") && pathname !== "/api/unsubscribe" && request.method !== "GET") {
-    const origin = request.headers.get("origin");
-    const host = request.headers.get("host");
-    if (origin && host && !origin.includes(host)) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+  if (pathname.startsWith("/api/") && pathname !== "/api/unsubscribe" && pathname !== "/api/webhooks/resend" && !validRequestOrigin(request)) {
+    return NextResponse.json({error:"Forbidden"},{status:403});
   }
 
   const isProtected = protectedPaths.some(
@@ -59,7 +51,7 @@ export async function middleware(request: NextRequest) {
   }
 
   try {
-    await jwtVerify(token, JWT_SECRET);
+    if (!await verifySessionToken(token)) throw new Error("Invalid session");
     return NextResponse.next();
   } catch {
     if (isProtectedApi) {
@@ -82,6 +74,6 @@ export const config = {
     "/scheduled/:path*",
     "/statistics/:path*",
     "/settings/:path*",
-    "/api/((?!auth/).*)",
+    "/api/:path*",
   ],
 };
