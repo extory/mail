@@ -11,6 +11,8 @@ module.exports = {
       env: {
         NODE_ENV: "production",
         PORT: 3100,
+        // Origin checks must use the public HTTPS URL, not the loopback listener.
+        BASE_URL: "https://mail.extory.co",
       },
       instances: 1,
       autorestart: true,
