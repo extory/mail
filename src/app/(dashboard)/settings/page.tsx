@@ -1,5 +1,6 @@
 "use client";
 
+import { MfaSettings } from "@/components/mfa-settings";
 import { AISettings } from "@/components/ai-settings";
 import { useState } from "react";
 import { useLocale } from "@/components/locale-provider";
@@ -59,6 +60,7 @@ export default function SettingsPage() {
         {t("settings.description")}
       </p>
 
+      <MfaSettings />
       <AISettings />
 
       <div className="bg-surface-card border border-border rounded-xl p-5">

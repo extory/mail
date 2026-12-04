@@ -9,3 +9,5 @@ The app listens on `127.0.0.1:3100`; Nginx remains the public entry point and ov
 `JWT_SECRET` must be a strong private random value (prefer 32+ characters). There is no development fallback. Keep the existing production key when deploying this change: historical unsubscribe signatures depend on it. Versioned sessions invalidate older cookies once, and password changes/logout invalidate existing sessions. Initial account creation in production is disabled unless explicitly bootstrapped with `ALLOW_INITIAL_SETUP=true`; turn that flag off after setup.
 
 Security verification: `npm test`, `node tests/resend-webhook.cjs`, `npm audit`, `npm run build`. Browser regression: install Playwright Chromium, then run `node tests/security-browser.cjs`; an existing Chrome can be selected via `CHROME_PATH`. Feature tests use a clearly scoped authorized API wrapper stub; `tests/security.test.cjs` separately exercises the real authentication boundary.
+
+When explicitly requested, `bash scripts/deploy-mail.sh --skip-tests` skips the audit and test suites, retaining the production build, private rollback backup, readiness checks and other-service process checks.

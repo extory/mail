@@ -2,9 +2,9 @@ import { SignJWT, jwtVerify } from 'jose';
 import { getUserById } from './db';
 import { signingSecret } from './security-secret';
 
-export async function createSessionToken(id: number) {
+export async function createSessionToken(id: number, expectedVersion?: number) {
   const user = getUserById(id);
-  if (!user) throw new Error('Unknown user');
+  if (!user || (expectedVersion !== undefined && user.session_version !== expectedVersion)) throw new Error('Invalid session');
   return new SignJWT({id:user.id, version:user.session_version})
     .setProtectedHeader({alg:'HS256'}).setIssuedAt().setIssuer('mail').setAudience('mail')
     .setExpirationTime('7d').sign(new TextEncoder().encode(signingSecret()));

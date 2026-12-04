@@ -19,12 +19,31 @@ const root=path.resolve(__dirname,'..'),fixture=fs.mkdtempSync(path.join(os.tmpd
   assert.equal((await fetch(base+'/api/subscribers?page=1')).status,401);
   const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify({email:'http-audit@company.co',password:'synthetic-test-password'})});
   assert.equal(login.status,200,'Login failed: '+logs);
-  const cookie=login.headers.get('set-cookie').split(';')[0];
+  let cookie=login.headers.get('set-cookie').split(';')[0];
   const allowed=await fetch(base+'/api/subscribers?page=1',{headers:{cookie}});assert.equal(allowed.status,200);assert.equal((await allowed.json()).total,0);
   assert.equal((await fetch(base+'/api/auth/password',{method:'POST',headers:{cookie,origin:'https://attacker.invalid','content-type':'application/json'},body:'{}'})).status,403);
+  // Enroll an authenticator against the real HTTP API, then enforce the second factor.
+  const ts=require('typescript'),Module=require('node:module');
+  const totpModule=new Module(path.join(root,'src/lib/totp.ts'),module);
+  totpModule._compile(ts.transpileModule(fs.readFileSync(path.join(root,'src/lib/totp.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,path.join(root,'src/lib/totp.ts'));
+  const {totpCode}=totpModule.exports;
+  const post=(url,body,sessionCookie=cookie)=>fetch(base+url,{method:'POST',headers:{cookie:sessionCookie,origin:base,'content-type':'application/json'},body:JSON.stringify(body)});
+  const enrollment=await post('/api/settings/mfa',{action:'setup',method:'totp',password:'synthetic-test-password'});assert.equal(enrollment.status,200);
+  const setup=await enrollment.json();assert.match(setup.qr,/^data:image\/png/);
+  const confirmation=await post('/api/settings/mfa',{action:'confirm',token:setup.token,code:totpCode(setup.secret,Math.floor(Date.now()/30000))});assert.equal(confirmation.status,200);
+  const enabled=await confirmation.json();assert.equal(enabled.recoveryCodes.length,10);
+  assert.equal((await fetch(base+'/api/subscribers?page=1',{headers:{cookie}})).status,401);
+  const secondLogin=await post('/api/auth/login',{email:'http-audit@company.co',password:'synthetic-test-password'},'');
+  assert.equal((await secondLogin.json()).mfaRequired,true);
+  const challengeCookie=secondLogin.headers.getSetCookie().find(c=>c.startsWith('mail_mfa=')).split(';')[0];
+  assert.equal((await fetch(base+'/api/subscribers?page=1',{headers:{cookie:challengeCookie}})).status,401);
+  const verified=await post('/api/auth/mfa',{action:'verify',code:enabled.recoveryCodes[0]},challengeCookie);assert.equal(verified.status,200);
+  cookie=verified.headers.getSetCookie().find(c=>c.startsWith('mail_session=')).split(';')[0];
+  assert.equal((await fetch(base+'/api/subscribers?page=1',{headers:{cookie}})).status,200);
+  assert.equal((await post('/api/auth/mfa',{action:'verify',code:enabled.recoveryCodes[0]},challengeCookie)).status,401);
   const password=await fetch(base+'/api/auth/password',{method:'POST',headers:{cookie,origin:base,'content-type':'application/json'},body:JSON.stringify({currentPassword:'synthetic-test-password',newPassword:'new-synthetic-password'})});assert.equal(password.status,200);
   assert.equal((await fetch(base+'/api/subscribers?page=1',{headers:{cookie}})).status,401);
   assert.equal((await fetch(base+'/_next/image?url=%2Fmissing.png&w=640&q=75')).status,404);
-  console.log('PASS: built app login, authenticated API read, CSRF rejection, password session revocation and disabled image transformer.');
+  console.log('PASS: built app login, MFA enrollment, password-only access denied, recovery login, CSRF rejection, session revocation and disabled image transformer.');
  }finally{if(child){child.kill('SIGTERM');await new Promise(resolve=>child.once('exit',resolve));}fs.rmSync(fixture,{recursive:true,force:true});}
 })().catch(e=>{console.error(e.message);process.exitCode=1;});

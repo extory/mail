@@ -140,6 +140,15 @@ export function getDb(): Database.Database {
     const userColumns = db.prepare("PRAGMA table_info(users)").all() as {name:string}[];
     if (!userColumns.some(c => c.name === "session_version")) db.exec("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0");
     db.exec("CREATE TABLE IF NOT EXISTS auth_attempts (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS mfa_factors (user_id INTEGER PRIMARY KEY, method TEXT NOT NULL, secret TEXT, last_counter INTEGER NOT NULL DEFAULT -1);
+      CREATE TABLE IF NOT EXISTS mfa_recovery (user_id INTEGER NOT NULL, code_hash TEXT NOT NULL, PRIMARY KEY(user_id,code_hash));
+      CREATE TABLE IF NOT EXISTS mfa_challenges (id_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, method TEXT NOT NULL,
+        purpose TEXT NOT NULL, version INTEGER NOT NULL, secret TEXT, code_hash TEXT, expires_at INTEGER NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0, last_sent INTEGER NOT NULL DEFAULT 0, sends INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS mfa_delivery (user_id INTEGER PRIMARY KEY, last_sent INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS idx_mfa_challenges_user ON mfa_challenges(user_id,purpose);
+    `);
     // One-time migration: move legacy single group_id into join table
     const migrated = db.prepare("SELECT COUNT(*) as c FROM subscriber_groups").get() as { c: number };
     if (migrated.c === 0) {

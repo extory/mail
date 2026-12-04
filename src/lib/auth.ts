@@ -1,3 +1,4 @@
+import { beginMfa, mfaFactor } from "./mfa";
 import { createSessionToken, verifySessionToken } from "./session";
 import { signingSecret } from "./security-secret";
 import { hashSync, compareSync } from "bcryptjs";
@@ -70,9 +71,24 @@ export async function signIn(email: string, password: string) {
   if (!compareSync(password, user.password_hash)) {
     return { error: "Invalid email or password" };
   }
-  const token = await createSessionToken(user.id);
+  if (mfaFactor(user.id)) {
+    const cookieStore = await cookies();
+    cookieStore.delete(COOKIE_NAME);
+    try {
+      const challenge = await beginMfa(user.id, "login");
+      cookieStore.set("mail_mfa",challenge.token,{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"strict",path:"/api/auth/mfa",maxAge:300});
+      return {mfaRequired:true as const,method:challenge.method,maskedEmail:challenge.maskedEmail,emailSent:challenge.emailSent,error:undefined};
+    } catch {return {error:"mfa_start_failed"};}
+  }
+  return finishSignIn(user.id);
+
+}
+
+export async function finishSignIn(id:number,expectedVersion?:number) {
+  const token=await createSessionToken(id,expectedVersion);
   await setSessionCookie(token);
-  return { user: { id: user.id, email: user.email, role: user.role } };
+  const user=getUserById(id)!;
+  return {user:{id:user.id,email:user.email,role:user.role},error:undefined};
 }
 
 export async function getSession() {

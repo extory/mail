@@ -2,6 +2,8 @@
 # Run from the production checkout after git pull. Only the PM2 app "mail" is touched.
 set -euo pipefail
 umask 077
+APP_SKIP_TESTS=0
+if [ "${1:-}" = "--skip-tests" ]; then APP_SKIP_TESTS=1; elif [ "$#" -gt 0 ]; then printf "Unknown deployment option\n" >&2; exit 2; fi
 APP_REPO=$(cd "$(dirname "$0")/.." && pwd)
 APP_REV=$(git -C "$APP_REPO" rev-parse --short HEAD)
 APP_DEPLOY_DIR=$(mktemp -d "${APP_REPO%/*}/mail-deploy-${APP_REV}.XXXXXX")
@@ -23,7 +25,13 @@ JS
 
 # Build and test in a separate directory while the current mail app keeps running.
 # The staging database is empty; it cannot send any existing scheduled campaigns.
-(cd "$APP_STAGE" && npm ci && npm audit --omit=dev && npm test && nice -n 10 npm run build && node tests/security-http.cjs)
+(
+  cd "$APP_STAGE"
+  npm ci --no-audit
+  if [ "$APP_SKIP_TESTS" = 0 ]; then npm audit --omit=dev; npm test; fi
+  nice -n 10 npm run build
+  if [ "$APP_SKIP_TESTS" = 0 ]; then node tests/security-http.cjs; fi
+)
 python3 - "$APP_REPO/data/mail.db" "$APP_BACKUP/mail.db" <<'PY'
 import sqlite3,sys
 source=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)

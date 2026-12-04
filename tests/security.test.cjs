@@ -61,7 +61,7 @@ test('credential attempts are persisted and bounded; oversized and malformed aut
 });
 test('all private route handlers have independent authentication; public endpoints are explicitly listed',()=>{
  const walk=d=>fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name)):[path.join(d,e.name)]);
- const publicRoutes=['auth/login','auth/signup','auth/status','unsubscribe','webhooks/resend'];
+ const publicRoutes=['auth/login','auth/signup','auth/status','auth/mfa','unsubscribe','webhooks/resend'];
  for(const f of walk(path.join(root,'src/app/api')).filter(f=>f.endsWith('/route.ts'))){
   const name=path.relative(path.join(root,'src/app/api'),f).replace('/route.ts','');
   if(publicRoutes.includes(name))continue;
