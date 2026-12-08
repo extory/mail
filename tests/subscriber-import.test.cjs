@@ -18,24 +18,29 @@ require.extensions['.ts'] = (module, filename) => {
 const db = require('../src/lib/db.ts');
 const routes = require('../src/app/api/subscribers/import/route.ts');
 const iconv = require('iconv-lite');
-const upload = (file, groupId) => {
+const upload = async (file, groupId) => {
   const form = new FormData(); form.append('file',file);
   if (groupId) form.append('groupIds',String(groupId));
+  const preview = await routes.POST(new Request('http://localhost/api/subscribers/import',{method:'POST',body:form}));
+  if (!preview.ok) return preview;
+  const data = await preview.json();
+  form.append('mode','apply');
+  form.append('options',JSON.stringify({action:'merge',fingerprint:data.fingerprint}));
   return routes.POST(new Request('http://localhost/api/subscribers/import',{method:'POST',body:form}));
 };
 after(() => {process.chdir(originalCwd); fs.rmSync(fixture,{recursive:true,force:true});});
 
-test('XLSX first sheet imports Korean headers, names and groups with duplicates reported', async () => {
+test('XLSX first sheet imports Korean headers, names and groups with repeated rows merged', async () => {
   const group = db.addGroup('Default');
   const response = await upload(new File([fs.readFileSync(path.join(__dirname,'fixtures/subscribers.xlsx'))],'SUBSCRIBERS.XLSX'),group.id);
   assert.equal(response.status,200);
   const result = await response.json();
   assert.equal(result.imported,2);
-  assert.equal(result.skipped,2);
+  assert.equal(result.skipped,1);
   assert.equal(result.created_groups,2);
-  assert.deepEqual(result.skipped_rows.map(r=>r.reason),['duplicate_in_csv','invalid_email']);
+  assert.deepEqual(result.skipped_rows.map(r=>r.reason),['invalid_email']);
   const hong = db.getSubscribers().find(s=>s.email==='hong@example.com');
-  assert.equal(hong.name,'홍길동');
+  assert.equal(hong.name,'다른 이름');
   assert.deepEqual(hong.groups.map(g=>g.name).sort(),['Default','VIP','소식'].sort());
   assert.equal(db.getSubscribers().some(s=>s.email==='ignored@example.com'),false);
 });

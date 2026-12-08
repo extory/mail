@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import { BulkGroupActions } from "./subscriber-group-actions";
+import { SubscriberImportReview } from "./subscriber-import-review";
 import { selectedVisibleIds } from "@/lib/subscriber-selection";
 import type { Subscriber, Group } from "@/lib/types";
 import { useLocale } from "./locale-provider";
@@ -103,27 +105,9 @@ export function SubscriberTable({ refreshKey = 0 }: { refreshKey?: number }) {
     e.preventDefault();
     if (!newEmail) return;
     setAddError("");
-    try {
-      const response = await fetch("/api/subscribers", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: newEmail,
-          name: newName || undefined,
-          groupIds: newGroupIds,
-        }),
-      });
-      if (!response.ok) {
-        const result = await response.json();
-        setAddError(t(result.error === "email_unsubscribed" ? "unsubscribe.blocked" : "unsubscribe.add_error"));
-        return;
-      }
-      setNewEmail("");
-      setNewName("");
-      setNewGroupIds([]);
-      fetchSubscribers();
-      fetchGroups();
-    } catch { setAddError(t("unsubscribe.add_error")); }
+    const cell = (value: string) => '"' + value.replace(/"/g, '""') + '"';
+    const csv = `email,name\n${cell(newEmail)},${cell(newName)}\n`;
+    setPendingImport({file:new File([csv], "subscriber.csv", {type:"text/csv"}),groupIds:[...newGroupIds]});
   };
 
   const handleRemove = async (id: number) => {
@@ -148,42 +132,12 @@ export function SubscriberTable({ refreshKey = 0 }: { refreshKey?: number }) {
     fetchGroups();
   };
 
-  const [importing, setImporting] = useState(false);
-  const [importError, setImportError] = useState<string | null>(null);
-
-  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (importing) return;
-    setImporting(true);
-    setImportError(null);
-    setImportResult(null);
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      if (newGroupIds.length > 0) formData.append("groupIds", newGroupIds.join(","));
-      const res = await fetch("/api/subscribers/import", { method: "POST", body: formData });
-      const result = await res.json();
-      if (!res.ok) {
-        const errors = {
-          unsupported_format: "subscribers.import_format_error",
-          file_too_large: "subscribers.import_size_error",
-          invalid_file: "subscribers.import_invalid_error",
-          empty_file: "subscribers.import_empty_error",
-          missing_email_column: "subscribers.import_header_error",
-        } as const;
-        setImportError(t(errors[result.error as keyof typeof errors] || "subscribers.import_error"));
-        return;
-      }
-      setImportResult(result as ImportResultDetail);
-      setShowSkipped((result.skipped_rows?.length ?? 0) > 0);
-      fetchSubscribers();
-      fetchGroups();
-    } catch { setImportError(t("subscribers.import_error")); }
-    finally {
-      setImporting(false);
-      if (fileRef.current) fileRef.current.value = "";
-    }
+  const [pendingImport, setPendingImport] = useState<{file:File;groupIds:number[]}|null>(null);
+  const importing = pendingImport !== null;
+  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file=e.target.files?.[0];
+    if(file) {setImportResult(null);setPendingImport({file,groupIds:[...newGroupIds]});}
+    e.target.value="";
   };
 
   const retryRow = async (row: SkippedRow) => {
@@ -223,7 +177,7 @@ export function SubscriberTable({ refreshKey = 0 }: { refreshKey?: number }) {
   const retryAllSkipped = async () => {
     if (!importResult) return;
     const retryable = importResult.skipped_rows.filter(
-      (r) => r.reason !== "invalid_email" && r.reason !== "duplicate_in_csv" && r.reason !== "previously_unsubscribed"
+      (r) => r.reason !== "not_selected" && r.reason !== "invalid_email" && r.reason !== "duplicate_in_csv" && r.reason !== "previously_unsubscribed"
     );
     if (retryable.length === 0) return;
     setRetrying(true);
@@ -249,7 +203,7 @@ export function SubscriberTable({ refreshKey = 0 }: { refreshKey?: number }) {
 
   const handleSelectAll = (checked: boolean) => {
     if (checked) {
-      // Select all subscribers across pages (matches "Select all" expectation)
+      // Select only the current server page.
       setSelectedIds(new Set(subscribers.map((s) => s.id)));
     } else {
       setSelectedIds(new Set());
@@ -289,6 +243,7 @@ export function SubscriberTable({ refreshKey = 0 }: { refreshKey?: number }) {
   };
 
   const reasonLabel = (reason: string): string => {
+    if (reason === "not_selected") return t("subscribers.skip_duplicate");
     if (reason === "invalid_email") return t("subscribers.skip_invalid_email");
     if (reason === "duplicate_in_csv") return t("subscribers.skip_duplicate");
     if (reason === "previously_unsubscribed") return t("subscribers.skip_unsubscribed");
@@ -378,6 +333,7 @@ export function SubscriberTable({ refreshKey = 0 }: { refreshKey?: number }) {
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
+              disabled={importing}
               className="bg-brand text-white px-5 py-2 rounded-lg text-[13px] font-medium hover:bg-brand-dark transition-colors"
             >
               {t("add")}
@@ -409,7 +365,7 @@ export function SubscriberTable({ refreshKey = 0 }: { refreshKey?: number }) {
         </form>
         <p className="mt-3 text-[12px] text-text-secondary">{t("subscribers.import_hint")}</p>
       </details>
-      {importError && <p role="alert" className="text-[13px] text-danger">{importError}</p>}
+      {pendingImport && <SubscriberImportReview key={pendingImport.file.name + pendingImport.file.lastModified} file={pendingImport.file} groupIds={pendingImport.groupIds} onCancel={()=>setPendingImport(null)} onDone={result=>{setPendingImport(null);setImportResult(result);setShowSkipped(result.skipped>0);setNewEmail("");setNewName("");void fetchSubscribers();void fetchGroups();}}/>}
       {/* Import result */}
       {importResult && (
         <div className="bg-surface-card border border-border rounded-xl p-5 space-y-3">
@@ -456,7 +412,7 @@ export function SubscriberTable({ refreshKey = 0 }: { refreshKey?: number }) {
                 <div className="mt-3 border border-border rounded-lg overflow-hidden">
                   <div className="flex items-center justify-between px-4 py-2 bg-surface border-b border-border-light">
                     <span className="text-[12px] text-text-secondary">{importResult.skipped_rows.length} {t("subscribers.skipped_rows")}</span>
-                    {importResult.skipped_rows.some((r) => r.reason !== "invalid_email" && r.reason !== "duplicate_in_csv" && r.reason !== "previously_unsubscribed") && (
+                    {importResult.skipped_rows.some((r) => r.reason !== "not_selected" && r.reason !== "invalid_email" && r.reason !== "duplicate_in_csv" && r.reason !== "previously_unsubscribed") && (
                       <button
                         onClick={retryAllSkipped}
                         disabled={retrying}
@@ -490,7 +446,7 @@ export function SubscriberTable({ refreshKey = 0 }: { refreshKey?: number }) {
                             </span>
                           </td>
                           <td className="px-4 py-2 text-right">
-                            {row.reason !== "invalid_email" && row.reason !== "duplicate_in_csv" && row.reason !== "previously_unsubscribed" && (
+                            {row.reason !== "not_selected" && row.reason !== "invalid_email" && row.reason !== "duplicate_in_csv" && row.reason !== "previously_unsubscribed" && (
                               <button
                                 onClick={() => retryRow(row)}
                                 disabled={retrying}
@@ -550,6 +506,7 @@ export function SubscriberTable({ refreshKey = 0 }: { refreshKey?: number }) {
             {t("subscribers.selected_count", { count: visibleSelected.length })}
           </span>
           <div className="flex items-center gap-3">
+            {!loading && !bulkDeleting && !listError && <BulkGroupActions ids={visibleSelected} groups={groups} onDone={()=>{setSelectedIds(new Set());void fetchSubscribers();void fetchGroups();}}/>}
             <button
               onClick={() => setSelectedIds(new Set())}
               disabled={bulkDeleting}

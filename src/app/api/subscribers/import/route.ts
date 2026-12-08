@@ -1,6 +1,6 @@
 import { withAuth } from "@/lib/api-auth";
 import { NextRequest } from "next/server";
-import { importSubscribers } from "@/lib/db";
+import { previewSubscribers, applySubscriberReview } from "@/lib/subscriber-review";
 import iconv from "iconv-lite";
 import { readSheet } from "read-excel-file/node";
 
@@ -133,6 +133,15 @@ export const POST = withAuth(async function POST(request: NextRequest) {
   }
 
   if (rows.length === 0) return Response.json({ error: "empty_file" }, { status: 400 });
-  const result = importSubscribers(rows, defaultGroupIds);
-  return Response.json(result);
+  try {
+    if (formData.get("mode") !== "apply") {
+      return Response.json(previewSubscribers(rows, defaultGroupIds, Number(formData.get("page")) || 1));
+    }
+    const options = JSON.parse(String(formData.get("options") || "null"));
+    if (!options) return Response.json({error:"review_required"},{status:400});
+    return Response.json(applySubscriberReview(rows, defaultGroupIds, options));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "invalid_request";
+    return Response.json({error:message},{status:message === "review_changed" ? 409 : 400});
+  }
 });
