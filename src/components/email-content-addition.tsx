@@ -10,7 +10,7 @@ import { useLocale } from "./locale-provider";
 type PendingImage = AdditionImage & { filename: string; libraryStatus: "ask" | "saved" | "dismissed" };
 
 export function EmailContentAddition({ html, disabled, onChange }: { html: string; disabled: boolean; onChange: (html: string) => void }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [text, setText] = useState("");
   const [position, setPosition] = useState<AdditionPosition>("end");
   const [images, setImages] = useState<PendingImage[]>([]);
@@ -53,12 +53,15 @@ export function EmailContentAddition({ html, disabled, onChange }: { html: strin
       </select>
     </label>
     <label className="block text-sm">{t("addition.text")}
-      <textarea value={text} disabled={busy} maxLength={20000} onChange={event => setText(event.target.value)} rows={4} className="mt-1 w-full rounded-lg border border-border p-3" />
+      <textarea value={text} onPaste={event=>{
+        const files=Array.from(event.clipboardData.items).filter(item=>item.kind==="file"&&item.type.startsWith("image/")).map(item=>item.getAsFile()).filter((file): file is File=>file!==null);
+        if(files.length){event.preventDefault();void upload(files);}
+      }} disabled={busy} maxLength={20000} onChange={event => setText(event.target.value)} rows={4} className="mt-1 w-full rounded-lg border border-border p-3" />
     </label>
     <label className="block text-sm">{t("compose.add_image")}
       <input type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" disabled={busy || images.length >= 10} onChange={event => { const files=Array.from(event.target.files || []); event.target.value=""; void upload(files); }} className="mt-2 block w-full min-w-0 text-sm" />
     </label>
-    <p className="text-xs text-text-secondary">{t("addition.images_hint")}</p>
+    <p className="text-xs text-text-secondary">{t("addition.images_hint")} {locale==="ko"?"위 입력란에 스크린샷을 Ctrl+V / ⌘V로 붙여넣을 수도 있습니다.":"You can also paste screenshots into the text field above with Ctrl+V / ⌘V."}</p>
     {images.map(image => <div key={image.url} className="rounded-lg border border-border p-3 space-y-2">
       <div className="flex items-center gap-3">
         <Image src={image.url} alt={image.description} width={64} height={64} unoptimized className="h-16 w-16 object-contain" />

@@ -1,3 +1,4 @@
+import { parsePromptImages } from "@/lib/prompt-images";
 import { withAuth } from "@/lib/api-auth";
 import { NextRequest } from "next/server";
 import { getDrafts, saveDraft, deleteDrafts } from "@/lib/db";
@@ -7,8 +8,11 @@ export const GET = withAuth(async function GET() {
 });
 
 export const POST = withAuth(async function POST(request: NextRequest) {
-  const { subject, htmlContent, prompt, id } = await request.json();
-  const draft = saveDraft(subject || "", htmlContent || "", prompt || "", id || undefined);
+  const { subject, htmlContent, prompt, id, images } = await request.json();
+  let imagesJson: string | undefined;
+  try { if (images !== undefined) imagesJson=JSON.stringify(parsePromptImages(images)); }
+  catch { return Response.json({error:"Invalid images"},{status:400}); }
+  const draft = saveDraft(subject || "", htmlContent || "", prompt || "", id || undefined, imagesJson);
   return Response.json(draft);
 });
 

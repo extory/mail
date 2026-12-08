@@ -4,14 +4,11 @@ import { EMAIL_LANGUAGES, type EmailLanguage, type ReuseMode } from "@/lib/email
 import { NextRequest } from "next/server";
 import { generateEmailStream, type ImageInput } from "@/lib/ai";
 
+import { imageGenerationDescription } from "@/lib/image-layout";
+import { ImageTagError, parsePromptImages, prepareImageTags, insertTaggedImages } from "@/lib/prompt-images";
 import { AISelectionError, parseAISelection } from "@/lib/ai-models";
 
 const BASE_URL = process.env.BASE_URL || "https://mail.extory.co";
-
-interface ImagePayload {
-  url: string;
-  description?: string;
-}
 
 export const POST = withAuth(async function POST(request: NextRequest) {
   const { prompt, useName, images, provider, model, sourceSendLogId, reuseMode, targetLanguage } = await request.json();
@@ -33,21 +30,28 @@ export const POST = withAuth(async function POST(request: NextRequest) {
     return Response.json({ error: "Prompt is required" }, { status: 400 });
   }
 
-  // Convert relative image paths to absolute URLs for AI
-  const absoluteImages: ImageInput[] | undefined = (images as ImagePayload[] | undefined)?.map((img) => ({
-    url: img.url.startsWith("/") ? `${BASE_URL}${img.url}` : img.url,
-    description: img.description,
-  }));
-
   try {
+    const placements = prepareImageTags(prompt || "", parsePromptImages(images));
+    effectivePrompt = reuse ? effectivePrompt.replace(`Requested changes: ${prompt || "None. Follow the selected reuse mode."}`, `Requested changes: ${placements.prompt || "None. Follow the selected reuse mode."}`) : placements.prompt;
+    const absoluteImages: ImageInput[] = placements.untagged.map(img => ({
+      url: new URL(img.url, BASE_URL).href,
+      description: imageGenerationDescription(img.description || "", img.layout),
+    }));
     const ai = parseAISelection(provider, model);
     const stream = await generateEmailStream(effectivePrompt, {
       reuse,
+      imagePlacementInstructions: placements.instructions,
       ...ai,
       useName: useName === true,
       images: absoluteImages,
     });
 
+    if (placements.slots.length) {
+      const generated = await new Response(stream).text();
+      return new Response(insertTaggedImages(generated, placements.slots, BASE_URL), {
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+      });
+    }
     return new Response(stream, {
       headers: {
         "Content-Type": "text/plain; charset=utf-8",
@@ -55,7 +59,7 @@ export const POST = withAuth(async function POST(request: NextRequest) {
       },
     });
   } catch (error) {
-    return Response.json({ error: error instanceof AISelectionError ? error.message : "AI generation failed. Check model access and quota, or select another model." },
-      { status: error instanceof AISelectionError ? 400 : 502 });
+    return Response.json({ error: error instanceof AISelectionError || error instanceof ImageTagError ? error.message : "AI generation failed. Check model access and quota, or select another model." },
+      { status: error instanceof AISelectionError || error instanceof ImageTagError ? 400 : 502 });
   }
 });

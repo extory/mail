@@ -163,6 +163,10 @@ export function getDb(): Database.Database {
       db.exec("ALTER TABLE drafts ADD COLUMN source_send_log_id INTEGER");
     }
 
+    if (!draftColumns.some(column => column.name === "images_json")) {
+      db.exec("ALTER TABLE drafts ADD COLUMN images_json TEXT NOT NULL DEFAULT '[]'");
+    }
+
     // Migration: add note column to draft_revisions if missing
     const cols = db.prepare("PRAGMA table_info(draft_revisions)").all() as { name: string }[];
     if (!cols.some((c) => c.name === "note")) {
@@ -581,14 +585,14 @@ export function getDraft(id: number): Draft | undefined {
   return db.prepare("SELECT * FROM drafts WHERE id = ?").get(id) as Draft | undefined;
 }
 
-export function saveDraft(subject: string, htmlContent: string, prompt: string, id?: number): Draft {
+export function saveDraft(subject: string, htmlContent: string, prompt: string, id?: number, imagesJson?: string): Draft {
   const db = getDb();
   if (id) {
-    db.prepare("UPDATE drafts SET subject = ?, html_content = ?, prompt = ?, updated_at = datetime('now') WHERE id = ?")
-      .run(subject, htmlContent, prompt, id);
+    db.prepare("UPDATE drafts SET subject = ?, html_content = ?, prompt = ?, images_json = COALESCE(?, images_json), updated_at = datetime('now') WHERE id = ?")
+      .run(subject, htmlContent, prompt, imagesJson ?? null, id);
     return db.prepare("SELECT * FROM drafts WHERE id = ?").get(id) as Draft;
   }
-  const result = db.prepare("INSERT INTO drafts (subject, html_content, prompt) VALUES (?, ?, ?)").run(subject, htmlContent, prompt);
+  const result = db.prepare("INSERT INTO drafts (subject, html_content, prompt, images_json) VALUES (?, ?, ?, ?)").run(subject, htmlContent, prompt, imagesJson ?? "[]");
   return db.prepare("SELECT * FROM drafts WHERE id = ?").get(result.lastInsertRowid) as Draft;
 }
 

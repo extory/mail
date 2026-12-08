@@ -20,6 +20,7 @@ export interface Group {
 }
 
 export interface Draft {
+  images_json?: string;
   source_send_log_id?: number | null;
   id: number;
   subject: string;

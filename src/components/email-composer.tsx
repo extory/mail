@@ -5,7 +5,8 @@ import { QrCodeOptions } from "./qr-code-options";
 import { extractQrBlock, replaceQrBlock } from "@/lib/qr-code";
 import { EmailContentAddition } from "./email-content-addition";
 import { ImageLayoutFields } from "./image-layout-fields";
-import { imageGenerationDescription, type ImageLayout } from "@/lib/image-layout";
+import { type ImageLayout } from "@/lib/image-layout";
+import { imageTag, parsePromptImages, prepareImageTags } from "@/lib/prompt-images";
 import { SendReport } from "./send-report";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
@@ -17,6 +18,7 @@ import { useLocale } from "./locale-provider";
 import { htmlToPlainLines, diffLines, diffStats, type DiffLine } from "@/lib/diff";
 
 interface UploadedImage {
+  tag: string;
   layout?: ImageLayout;
   libraryStatus?: "ask" | "saved" | "dismissed";
   url: string;
@@ -36,7 +38,7 @@ interface Revision {
 }
 
 export function EmailComposer() {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const searchParams = useSearchParams();
   const router = useRouter();
   const [aiCatalog, setAiCatalog] = useState<AIModelCatalog | null>(null);
@@ -91,6 +93,10 @@ export function EmailComposer() {
   const [imageLibraryVersion, setImageLibraryVersion] = useState(0);
   const [imageUploadError, setImageUploadError] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const nextImageNumber = useRef(1);
+  const uploadInProgress = useRef(false);
+  const promptInputRef = useRef<HTMLTextAreaElement>(null);
+  const promptSelection = useRef({start:0,end:0});
   const imageInputRef = useRef<HTMLInputElement>(null);
   const [groups, setGroups] = useState<Group[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string>("");
@@ -146,6 +152,11 @@ export function EmailComposer() {
           setDraftId(draft.id);
           setSourceSendLogId(draft.source_send_log_id ?? null);
           setPrompt(draft.prompt || "");
+          try {
+            const restored = parsePromptImages(JSON.parse(draft.images_json || "[]"));
+            setImages(restored.map((img,index)=>({...img,tag:img.tag || imageTag(index+1),filename:img.url.split("/").pop() || "image",description:img.description || "",libraryStatus:"dismissed"})));
+            nextImageNumber.current=Math.max(0,...restored.map((img,index)=>Number(img.tag?.slice(3) || index+1)),...Array.from((draft.prompt || "").matchAll(/\(img(\d+)\)/gi), (match: RegExpMatchArray)=>Number(match[1])))+1;
+          } catch { setImageUploadError(true); }
           setSubject(draft.subject || "");
           setHtmlContent(draft.html_content || "");
         }
@@ -208,6 +219,7 @@ export function EmailComposer() {
           subject: override?.subject ?? subject,
           htmlContent: override?.htmlContent ?? htmlContent,
           prompt: override?.prompt ?? prompt,
+          images,
         };
         const res = await fetch("/api/drafts", {
           method: "POST",
@@ -228,16 +240,17 @@ export function EmailComposer() {
       }
       return null;
     },
-    [draftId, subject, htmlContent, prompt]
+    [draftId, subject, htmlContent, prompt, images]
   );
 
   const handleGenerate = useCallback(async () => {
-    if ((!prompt.trim() && !sourceSendLogId) || !aiReady) return;
+    if ((!prompt.trim() && !sourceSendLogId) || !aiReady || uploading) return;
     let preparedImages;
     try {
-      preparedImages = images.map(img => ({ url: img.url, description: imageGenerationDescription(img.description, img.layout) || undefined }));
-    } catch {
-      setSendResult(t("image_layout.error"));
+      preparedImages = parsePromptImages(images);
+      prepareImageTags(prompt, preparedImages);
+    } catch (error) {
+      setSendResult(error instanceof Error ? error.message : t("image_layout.error"));
       return;
     }
     const previousSubject = subject;
@@ -381,16 +394,17 @@ export function EmailComposer() {
       }
     } catch (err) {
       console.error(err);
-      if (sourceSendLogId || extractQrBlock(previousHtml)) { setSubject(previousSubject); setHtmlContent(previousHtml); }
+      setSubject(previousSubject); setHtmlContent(previousHtml);
       setSendResult(err instanceof Error ? err.message : t("compose.error_generate"));
     } finally {
       setGenerating(false);
     }
     // Ask the user whether to keep this as a draft.
     setShowSavePrompt(true);
-  }, [prompt, useName, images, t, ensureDraftId, aiProvider, aiModel, aiReady, sourceSendLogId, reuseMode, targetLanguage, subject, htmlContent]);
+  }, [prompt, useName, images, uploading, t, ensureDraftId, aiProvider, aiModel, aiReady, sourceSendLogId, reuseMode, targetLanguage, subject, htmlContent]);
 
   const handleSave = async () => {
+    if (uploadInProgress.current) return;
     setSaving(true);
     setSaveResult(null);
     try {
@@ -402,6 +416,7 @@ export function EmailComposer() {
           htmlContent,
           prompt,
           id: draftId || undefined,
+          images,
         }),
       });
       const draft = await res.json();
@@ -736,12 +751,24 @@ export function EmailComposer() {
     });
   };
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+  const insertPromptTags = (tags: string[]) => {
+    const selection = promptSelection.current;
+    const text = tags.map(tag=>`(${tag})`).join("\n");
+    setPrompt(current=>current.slice(0,selection.start)+text+current.slice(selection.end));
+    const caret=selection.start+text.length;
+    promptSelection.current={start:caret,end:caret};
+    requestAnimationFrame(()=>{promptInputRef.current?.focus();promptInputRef.current?.setSelectionRange(caret,caret);});
+  };
+
+  const uploadImageFiles = async (files: File[], insertTags = false) => {
+    if (!files.length || uploadInProgress.current || generating || editing) return;
+    if (images.length + files.length > 50) {setImageUploadError(true);return;}
+    uploadInProgress.current = true;
     setUploading(true);
     setImageUploadError(false);
-    for (const file of Array.from(files)) {
+    const entries=files.map(file=>({file,tag:imageTag(nextImageNumber.current++)}));
+    if(insertTags) insertPromptTags(entries.map(entry=>entry.tag));
+    for (const {file,tag} of entries) {
       try {
         let uploadBlob: Blob = file;
         let uploadName = file.name;
@@ -760,14 +787,27 @@ export function EmailComposer() {
         const res = await fetch("/api/uploads", { method: "POST", body: formData });
         const data = await res.json();
         if (!res.ok || !data.url) throw new Error("Upload failed");
-        setImages((prev) => [...prev, { url: data.url, filename: file.name.slice(0, 120), description: "", libraryStatus: "ask" }]);
+        setImages((prev) => [...prev, { tag, url: data.url, filename: file.name.slice(0, 120), description: "", libraryStatus: "ask" }]);
       } catch (err) {
         console.error("Upload failed:", err);
+        if (insertTags) setPrompt(current=>current.replace(`(${tag})`, ""));
         setImageUploadError(true);
       }
     }
+    uploadInProgress.current=false;
     setUploading(false);
     if (imageInputRef.current) imageInputRef.current.value = "";
+  };
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    void uploadImageFiles(Array.from(e.target.files || []));
+  };
+  const handleImagePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const files=Array.from(e.clipboardData.items).filter(item=>item.kind==='file' && item.type.startsWith('image/')).map(item=>item.getAsFile()).filter((file): file is File=>file!==null);
+    if(!files.length)return;
+    e.preventDefault();
+    promptSelection.current={start:e.currentTarget.selectionStart,end:e.currentTarget.selectionEnd};
+    void uploadImageFiles(files,true);
   };
 
   const removeImage = (index: number) => {
@@ -1387,6 +1427,9 @@ export function EmailComposer() {
           {t("compose.prompt_label")}
         </label>
         <textarea
+          ref={promptInputRef}
+          onPaste={handleImagePaste}
+          onSelect={e=>{promptSelection.current={start:e.currentTarget.selectionStart,end:e.currentTarget.selectionEnd};}}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           placeholder={t("compose.prompt_placeholder")}
@@ -1394,6 +1437,7 @@ export function EmailComposer() {
           disabled={generating}
         />
 
+        <p className="mt-2 text-xs text-text-secondary">{locale === "ko" ? "여기에 스크린샷을 Ctrl+V / ⌘V로 붙여넣으세요. 원하는 설명 뒤에 (img01) 같은 이미지 태그를 넣으면 그 위치에 이미지가 삽입됩니다." : "Paste screenshots here with Ctrl+V / ⌘V. Put an image tag such as (img01) after the relevant explanation to insert it there."}</p>
         {/* Image upload */}
         <div className="mt-3">
           <div className="flex items-center gap-2 mb-2">
@@ -1430,6 +1474,7 @@ export function EmailComposer() {
                     <img src={img.url} alt="" className="w-full h-full object-cover" />
                   </div>
                   <div className="flex-1 min-w-0">
+                    <button type="button" disabled={generating || uploading} onClick={()=>insertPromptTags([img.tag])} className="mb-2 text-xs text-brand font-medium">({img.tag}) · {locale === "ko" ? "커서 위치에 태그 삽입" : "Insert tag at cursor"}</button>
                     <input
                       type="text"
                       value={img.description}
@@ -1470,9 +1515,11 @@ export function EmailComposer() {
 
         {imageUploadError && <p role="alert" className="mt-2 text-[12px] text-red-600">{t("images.upload_error")}</p>}
         <ImageLibrary disabled={generating || editing} refreshKey={imageLibraryVersion} selectedUrls={images.map(img => img.url)}
-          onUse={image => setImages(prev => prev.some(item => item.url === image.url) ? prev : [...prev, {
-            url: image.url, filename: image.name, description: image.description, libraryStatus: "saved",
-          }])}
+          onUse={image => {
+            if(images.some(item=>item.url===image.url) || images.length>=50)return;
+            const tag=imageTag(nextImageNumber.current++);
+            setImages(prev=>[...prev,{tag,url:image.url,filename:image.name,description:image.description,libraryStatus:"saved"}]);
+          }}
           onDeleted={url => setImages(prev => prev.map(item => item.url === url ? { ...item, libraryStatus: "dismissed" } : item))} />
 
         <div className="mt-3 flex items-center gap-2 flex-wrap">
@@ -1488,7 +1535,7 @@ export function EmailComposer() {
           </label>
           <button
             onClick={handleGenerate}
-            disabled={qrBusy || generating || editing || (!prompt.trim() && !sourceSendLogId) || !aiReady}
+            disabled={uploading || qrBusy || generating || editing || (!prompt.trim() && !sourceSendLogId) || !aiReady}
             className="bg-gradient-to-r from-brand-light to-accent text-white px-6 py-2.5 rounded-lg text-[13px] font-medium hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
           >
             {generating ? (

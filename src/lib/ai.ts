@@ -44,6 +44,7 @@ ${images.map((img, i) => `  [Image ${i + 1}]
     ${img.description ? `Description / Intent: ${img.description}` : `Description: (none — infer from context)`}`).join("\n\n")}`;
 
 interface GenerateOptions extends AISelection {
+  imagePlacementInstructions?: string;
   reuse?: { mode: ReuseMode; language: EmailLanguage };
   useName?: boolean;
   images?: ImageInput[];
@@ -56,6 +57,7 @@ function buildSystemPrompt(options: GenerateOptions): string {
     prompt += IMAGE_ADDITION(options.images);
   }
   if (options.reuse) prompt += "\n" + reuseInstructions(options.reuse.mode, options.reuse.language);
+  if (options.imagePlacementInstructions) prompt += options.imagePlacementInstructions;
   return prompt;
 }
 
