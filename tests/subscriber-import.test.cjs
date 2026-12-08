@@ -25,7 +25,7 @@ const upload = async (file, groupId) => {
   if (!preview.ok) return preview;
   const data = await preview.json();
   form.append('mode','apply');
-  form.append('options',JSON.stringify({action:'merge',fingerprint:data.fingerprint}));
+  form.append('options',JSON.stringify({action:'merge',fingerprint:data.fingerprint,allowUngrouped:true}));
   return routes.POST(new Request('http://localhost/api/subscribers/import',{method:'POST',body:form}));
 };
 after(() => {process.chdir(originalCwd); fs.rmSync(fixture,{recursive:true,force:true});});
@@ -74,4 +74,16 @@ test('invalid, unsupported, oversized and empty files leave subscribers unchange
   const form = new FormData(); form.append('file','fake');
   assert.equal((await routes.POST(new Request('http://localhost',{method:'POST',body:form}))).status,400);
   assert.deepEqual(db.getSubscribers(),before);
+});
+
+
+test('group header aliases and a headerless third column preserve showcase KR memberships', async () => {
+  for (const [i,header] of ['그룹명','group_name',' Group Name ','소속 그룹'].entries()) {
+    const email=`alias${i}@example.com`;
+    const response=await upload(new File([`email,name,${header}\n${email},Example,showcase KR`], 'alias.csv'));
+    assert.equal(response.status,200);
+    assert.ok(db.getSubscribers().find(s=>s.email===email).groups.some(g=>g.name==='showcase KR'));
+  }
+  await upload(new File(['noheader@example.com,Example,showcase KR'],'headerless-groups.csv'));
+  assert.ok(db.getSubscribers().find(s=>s.email==='noheader@example.com').groups.some(g=>g.name==='showcase KR'));
 });

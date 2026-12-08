@@ -3,7 +3,7 @@ import { getDb, importSubscribers, isEmailSuppressed, updateSubscriberGroups } f
 
 export type ImportRow = { email: string; name?: string; groupNames?: string[] };
 export type GroupAction = 'merge' | 'replace' | 'new';
-export type ReviewOptions = { action: GroupAction; selectedEmails?: string[]; newGroupName?: string; fingerprint: string };
+export type ReviewOptions = { action: GroupAction; selectedEmails?: string[]; newGroupName?: string; fingerprint: string; allowUngrouped?: boolean };
 
 export function validateGroupIds(value: unknown): number[] {
   if (!Array.isArray(value) || value.length > 500 || value.some(id => !Number.isSafeInteger(id) || id <= 0)) throw new Error('invalid_groups');
@@ -40,10 +40,15 @@ export function previewSubscribers(rows: ImportRow[], groupIds: number[], page =
     const blocked = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email) || isEmailSuppressed(row.email);
     return { ...row, current: current ? {...current, groups:groups.map(g=>g.name)} : null, incomingGroups:[...new Set([...defaults,...(row.groupNames || [])])], blocked };
   });
+  const eligible = entries.filter(row=>!row.blocked);
+  const groupCounts = new Map<string,number>();
+  for (const row of eligible) for (const name of row.incomingGroups) groupCounts.set(name,(groupCounts.get(name)||0)+1);
+  const newUngroupedCount = eligible.filter(row=>!row.current && row.incomingGroups.length===0).length;
   const duplicates = entries.filter(row => row.current && !row.blocked);
   const safePage = Math.min(Math.max(1, Math.floor(page) || 1), Math.max(1, Math.ceil(duplicates.length / 30)));
   return {
     fingerprint: createHash('sha256').update(JSON.stringify({entries,groupIds})).digest('hex'),
+    groupSummary: [...groupCounts].map(([name,count])=>({name,count})), newUngroupedCount,
     total: entries.length, newCount: entries.filter(row=>!row.current&&!row.blocked).length,
     blockedCount: entries.filter(row=>row.blocked).length, repeatedCount:rows.length-entries.length,
     duplicateCount:duplicates.length, page:safePage, items:duplicates.slice((safePage-1)*30,safePage*30),
@@ -55,6 +60,7 @@ export function applySubscriberReview(rows: ImportRow[], groupIds: number[], opt
     if (!['merge','replace','new'].includes(options.action)) throw new Error('invalid_action');
     const preview = previewSubscribers(rows,groupIds);
     if (preview.fingerprint !== options.fingerprint) throw new Error('review_changed');
+    if (options.action !== 'new' && preview.newUngroupedCount > 0 && options.allowUngrouped !== true) throw new Error('ungrouped_confirmation_required');
     if (options.selectedEmails !== undefined && (!Array.isArray(options.selectedEmails) || options.selectedEmails.some(e=>typeof e!=='string'))) throw new Error('invalid_selection');
     const selected = options.selectedEmails === undefined ? null : new Set(options.selectedEmails);
     const eligible = normalizedRows(rows).filter(row => {

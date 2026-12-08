@@ -93,12 +93,15 @@ export const POST = withAuth(async function POST(request: NextRequest) {
 
   let emailIdx = 0;
   let nameIdx = 1;
-  let groupsIdx = -1;
+  let groupsIdx = data[0].length >= 3 ? 2 : -1;
   let startIdx = 0;
 
-  const aliases: Record<string, string> = { "이메일": "email", "이메일 주소": "email", "이름": "name", "그룹": "groups" };
+  const aliases: Record<string, string> = {
+    "이메일":"email", "이메일주소":"email", "emailaddress":"email", "이름":"name", "성명":"name",
+    "그룹":"groups", "그룹명":"groups", "그룹이름":"groups", "소속그룹":"groups", "group":"groups", "groupname":"groups", "groupnames":"groups",
+  };
   const firstParsed = data[0].map(cell => {
-    const value = cell.toLowerCase().replace(/^["']|["']$/g, "").trim();
+    const value = cell.replace(/^\uFEFF/, "").trim().toLowerCase().replace(/^["']|["']$/g, "").replace(/[\s_-]+/g, "");
     return aliases[value] || value;
   });
   const hasHeader = firstParsed.some((c) => c === "email" || c === "name" || c === "group" || c === "groups");

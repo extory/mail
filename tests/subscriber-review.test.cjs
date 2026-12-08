@@ -47,3 +47,13 @@ test('preview pagination remains server-side; invalid and unsubscribed rows are 
  const result=apply([{email:'blocked@example.com'},{email:'bad'}],[],{action:'new',newGroupName:'BlockedOnly'});
  assert.equal(result.imported,0);assert.equal(result.skipped,2);assert.equal(result.created_groups,0);
 });
+
+
+test('preview shows new subscriber group assignments and requires explicit consent for groupless imports',()=>{
+ const rows=[{email:'withgroup@example.com',groupNames:['showcase KR']},{email:'nogroup@example.com'}];
+ const preview=review.previewSubscribers(rows,[]);
+ assert.deepEqual(preview.groupSummary,[{name:'showcase KR',count:1}]);assert.equal(preview.newUngroupedCount,1);
+ assert.throws(()=>review.applySubscriberReview(rows,[],{action:'merge',fingerprint:preview.fingerprint}),/ungrouped_confirmation_required/);
+ assert.equal(db.getDb().prepare('SELECT id FROM subscribers WHERE email=?').get('withgroup@example.com'),undefined);
+ assert.equal(review.applySubscriberReview(rows,[],{action:'merge',fingerprint:preview.fingerprint,allowUngrouped:true}).imported,2);
+});
