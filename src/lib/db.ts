@@ -1,3 +1,4 @@
+import { campaignWhere, type CampaignFilter } from "./campaign-filter";
 import { pageInfo, type PageRequest } from "./server-pagination";
 import { chmodSync, existsSync } from "node:fs";
 import Database from "better-sqlite3";
@@ -158,6 +159,16 @@ export function getDb(): Database.Database {
       `);
     }
 
+    const campaignColumns = db.prepare("PRAGMA table_info(send_log)").all() as {name:string}[];
+    if (!campaignColumns.some(c=>c.name === "target_group_id")) {
+      db.exec("ALTER TABLE send_log ADD COLUMN target_group_id INTEGER; ALTER TABLE send_log ADD COLUMN target_group_name TEXT");
+      // Only recover targets explicitly recorded by the scheduler. Do not infer from current memberships.
+      db.exec(`UPDATE send_log SET target_group_id=(SELECT COALESCE(j.group_id,0) FROM scheduled_sends j WHERE j.send_log_id=send_log.id LIMIT 1),
+        target_group_name=(SELECT g.name FROM scheduled_sends j JOIN groups g ON g.id=j.group_id WHERE j.send_log_id=send_log.id LIMIT 1)
+        WHERE EXISTS(SELECT 1 FROM scheduled_sends j WHERE j.send_log_id=send_log.id)`);
+    }
+    db.exec("CREATE TABLE IF NOT EXISTS statistics_test_groups(group_id INTEGER PRIMARY KEY); CREATE INDEX IF NOT EXISTS idx_send_log_target_group ON send_log(target_group_id)");
+
     const draftColumns = db.prepare("PRAGMA table_info(drafts)").all() as { name: string }[];
     if (!draftColumns.some(column => column.name === "source_send_log_id")) {
       db.exec("ALTER TABLE drafts ADD COLUMN source_send_log_id INTEGER");
@@ -182,7 +193,7 @@ export function getGroups(): Group[] {
   const db = getDb();
   return db
     .prepare(`
-      SELECT g.*, COUNT(DISTINCT sg.subscriber_id) as subscriber_count
+      SELECT g.*, EXISTS(SELECT 1 FROM statistics_test_groups tg WHERE tg.group_id=g.id) AS is_test, COUNT(DISTINCT sg.subscriber_id) as subscriber_count
       FROM groups g
       LEFT JOIN subscriber_groups sg ON sg.group_id = g.id
       LEFT JOIN subscribers s ON s.id = sg.subscriber_id AND s.status = 'active'
@@ -751,14 +762,15 @@ export function addSendLog(
   htmlContent: string,
   recipientCount: number,
   status: string,
-  prompt?: string
+  prompt?: string,
+  targetGroupId?: number
 ): SendLog {
   const db = getDb();
   const result = db
     .prepare(
-      "INSERT INTO send_log (subject, html_content, recipient_count, status, prompt) VALUES (?, ?, ?, ?, ?)"
+      "INSERT INTO send_log (subject, html_content, recipient_count, status, prompt, target_group_id, target_group_name) VALUES (?, ?, ?, ?, ?, ?, ?)"
     )
-    .run(subject, htmlContent, recipientCount, status, prompt || null);
+    .run(subject, htmlContent, recipientCount, status, prompt || null, targetGroupId ?? null, targetGroupId ? (db.prepare("SELECT name FROM groups WHERE id=?").get(targetGroupId) as {name:string}|undefined)?.name ?? null : null);
   return db
     .prepare("SELECT * FROM send_log WHERE id = ?")
     .get(result.lastInsertRowid) as SendLog;
@@ -822,6 +834,8 @@ export function suppressedEmailSql(alias: "se" | "sent_emails"): string {
 }
 
 export interface SendLogStats {
+  target_group_id: number | null;
+  group_name: string | null;
   send_log_id: number;
   subject: string;
   sent_at: string;
@@ -846,11 +860,14 @@ export interface SendLogStats {
 // for a campaign — this happens when Resend's batch response shape changes
 // and IDs aren't saved. Even without webhook events, the user should see
 // how many emails left.
-export function getSendLogStats(paging?: PageRequest): SendLogStats[] {
+export function getSendLogStats(paging?: PageRequest, filter: CampaignFilter = {}): SendLogStats[] {
   const db = getDb();
+  const where = campaignWhere(filter);
   return db.prepare(`
     SELECT
       sl.id as send_log_id,
+      sl.target_group_id,
+      COALESCE((SELECT name FROM groups WHERE id=sl.target_group_id),sl.target_group_name) AS group_name,
       sl.subject,
       sl.sent_at,
       sl.recipient_count,
@@ -885,10 +902,11 @@ export function getSendLogStats(paging?: PageRequest): SendLogStats[] {
       COALESCE(SUM(CASE WHEN ${suppressedEmailSql('se')} THEN 1 ELSE 0 END), 0) as suppressed
     FROM send_log sl
     LEFT JOIN sent_emails se ON se.send_log_id = sl.id
+    ${where.sql}
     GROUP BY sl.id
     ORDER BY sl.sent_at DESC, sl.id DESC
     ${paging ? "LIMIT ? OFFSET ?" : ""}
-  `).all(...(paging ? [paging.pageSize, (paging.page - 1) * paging.pageSize] : [])) as SendLogStats[];
+  `).all(...where.params, ...(paging ? [paging.pageSize, (paging.page - 1) * paging.pageSize] : [])) as SendLogStats[];
 }
 
 export function getOverallStats(): {

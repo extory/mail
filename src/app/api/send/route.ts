@@ -59,7 +59,7 @@ export const POST = withAuth(async function POST(request: NextRequest) {
   }));
 
   // Create send log first to get the ID
-  const sendLog = addSendLog(subject, htmlContent, recipients.length, "sending", prompt);
+  const sendLog = addSendLog(subject, htmlContent, recipients.length, "sending", prompt, groupId ?? 0);
 
   const result = await sendBulkEmails(subject, htmlContent, recipients, sendLog.id, {
     embedImages: embedImages === true,

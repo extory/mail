@@ -36,7 +36,8 @@ async function runOnce(): Promise<{ processed: number; details: Array<Record<str
           job.html_content,
           recipients.length,
           "sending",
-          job.prompt || undefined
+          job.prompt || undefined,
+          job.group_id ?? 0
         );
         const result = await sendBulkEmails(
           job.subject,

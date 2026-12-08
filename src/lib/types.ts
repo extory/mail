@@ -13,6 +13,7 @@ export interface Subscriber {
 }
 
 export interface Group {
+  is_test?: number;
   id: number;
   name: string;
   created_at: string;

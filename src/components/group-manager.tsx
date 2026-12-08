@@ -6,8 +6,19 @@ import type { Group, Subscriber } from "@/lib/types";
 import { useLocale } from "./locale-provider";
 
 export function GroupManager() {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [groups, setGroups] = useState<Group[]>([]);
+  const [tagSaving,setTagSaving]=useState<number|null>(null);
+  const [tagError,setTagError]=useState(false);
+  async function toggleTestTag(group:Group) {
+    if(tagSaving!==null)return;
+    setTagSaving(group.id);setTagError(false);
+    try {
+      const response=await fetch(`/api/groups/${group.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({isTest:!group.is_test})});
+      if(!response.ok)throw new Error();
+      const updated=await response.json();setGroups(current=>current.map(g=>g.id===group.id?{...g,is_test:updated.is_test}:g));
+    }catch{setTagError(true);}finally{setTagSaving(null);}
+  }
   const [renamingId, setRenamingId] = useState<number | null>(null);
   const [renameName, setRenameName] = useState("");
   const [renaming, setRenaming] = useState(false);
@@ -278,6 +289,8 @@ export function GroupManager() {
         </div>
       )}
 
+      <p className="text-xs text-text-secondary mb-3">{locale==="ko"?"그룹의 ‘테스트’ 태그를 켜면 통계에서 ‘테스트 제외’ 옵션으로 해당 캠페인을 제외할 수 있습니다. 발송이나 구독자 정보는 변경되지 않습니다.":"Tag a group as Test to exclude its campaigns with the statistics filter. Sending and subscriber records are unchanged."}</p>
+      {tagError&&<p role="alert" className="text-sm text-danger">{locale==="ko"?"테스트 태그를 저장하지 못했습니다.":"Could not save the test tag."}</p>}
       {/* Groups grid */}
       {loading ? (
         <p className="text-text-muted text-[13px]">{t("loading")}</p>
@@ -320,6 +333,7 @@ export function GroupManager() {
                     </svg>
                   </button>
                   <div className="flex shrink-0 flex-col sm:flex-row items-center gap-2">
+                    <label className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs ${group.is_test?"bg-amber-100 text-amber-800":"bg-surface text-text-secondary"}`}><input type="checkbox" checked={Boolean(group.is_test)} disabled={tagSaving!==null} onChange={()=>void toggleTestTag(group)} aria-label={`${group.name} ${locale==="ko"?"테스트 태그":"Test tag"}`}/>{locale==="ko"?"테스트":"Test"}</label>
                     <button type="button" disabled={adding || removing || editingId !== null || renaming} onClick={() => { setRenamingId(group.id); setRenameName(group.name); setRenameError(null); setRenameSaved(false); }} className="text-brand text-xs min-h-8">{t("groups.rename")}</button>
                     <button
                       onClick={(e) => handleDelete(group.id, e)}
